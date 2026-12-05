@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -224,6 +225,53 @@ func writeIssueWorkflowError(w http.ResponseWriter, err error) bool {
 	return false
 }
 
+func (h *Handler) setSystemMetadataKey(ctx context.Context, issue *db.Issue, key string, val any) bool {
+	if issue == nil || key == "" {
+		return false
+	}
+	existing := parseIssueMetadata(issue.Metadata)
+	if _, present := existing[key]; !present && len(existing) >= maxIssueMetadataKeys {
+		return false
+	}
+	rawVal, err := json.Marshal(val)
+	if err != nil {
+		return false
+	}
+	updated, err := h.Queries.SetIssueMetadataKey(ctx, db.SetIssueMetadataKeyParams{
+		ID:          issue.ID,
+		WorkspaceID: issue.WorkspaceID,
+		Key:         key,
+		Value:       rawVal,
+	})
+	if err != nil {
+		return false
+	}
+	issue.Metadata = updated.Metadata
+	issue.Revision = updated.Revision
+	return true
+}
+
+func (h *Handler) deleteSystemMetadataKey(ctx context.Context, issue *db.Issue, key string) bool {
+	if issue == nil || key == "" {
+		return false
+	}
+	existing := parseIssueMetadata(issue.Metadata)
+	if _, present := existing[key]; !present {
+		return false
+	}
+	updated, err := h.Queries.DeleteIssueMetadataKey(ctx, db.DeleteIssueMetadataKeyParams{
+		ID:          issue.ID,
+		WorkspaceID: issue.WorkspaceID,
+		Key:         key,
+	})
+	if err != nil {
+		return false
+	}
+	issue.Metadata = updated.Metadata
+	issue.Revision = updated.Revision
+	return true
+}
+
 // syncBlockedFromStatusMetadata records the prior status when entering blocked
 // and clears it when leaving blocked so callers can offer one-click resume.
 func (h *Handler) syncBlockedFromStatusMetadata(ctx context.Context, issue *db.Issue, prevStatus string) {
@@ -232,39 +280,41 @@ func (h *Handler) syncBlockedFromStatusMetadata(ctx context.Context, issue *db.I
 	}
 	const key = "blocked_from_status"
 	if issue.Status == issuestatus.Blocked {
-		existing := parseIssueMetadata(issue.Metadata)
-		if _, present := existing[key]; !present && len(existing) >= maxIssueMetadataKeys {
-			return
-		}
-		rawVal, err := json.Marshal(prevStatus)
-		if err != nil {
-			return
-		}
-		if updated, err := h.Queries.SetIssueMetadataKey(ctx, db.SetIssueMetadataKeyParams{
-			ID:          issue.ID,
-			WorkspaceID: issue.WorkspaceID,
-			Key:         key,
-			Value:       rawVal,
-		}); err == nil {
-			issue.Metadata = updated.Metadata
-			issue.Revision = updated.Revision
-		}
+		h.setSystemMetadataKey(ctx, issue, key, prevStatus)
 		return
 	}
 	if prevStatus == issuestatus.Blocked {
-		existing := parseIssueMetadata(issue.Metadata)
-		if _, present := existing[key]; !present {
-			return
-		}
-		if updated, err := h.Queries.DeleteIssueMetadataKey(ctx, db.DeleteIssueMetadataKeyParams{
-			ID:          issue.ID,
-			WorkspaceID: issue.WorkspaceID,
-			Key:         key,
-		}); err == nil {
-			issue.Metadata = updated.Metadata
-			issue.Revision = updated.Revision
-		}
+		h.deleteSystemMetadataKey(ctx, issue, key)
 	}
+}
+
+// normalizeIssueTaskType validates and canonicalizes an optional task type value.
+// Empty string clears task_type to fall back to the default ("task").
+func normalizeIssueTaskType(raw string) (string, bool) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case "", "task", "requirement", "bug", "subtask", "ops":
+		return v, true
+	case "story", "feature", "epic":
+		return "requirement", true
+	default:
+		return "", false
+	}
+}
+
+func (h *Handler) syncTaskTypeMetadata(ctx context.Context, issue *db.Issue, taskType *string, explicit bool) bool {
+	if !explicit {
+		return false
+	}
+	const key = "task_type"
+	if taskType == nil {
+		return h.deleteSystemMetadataKey(ctx, issue, key)
+	}
+	norm, ok := normalizeIssueTaskType(*taskType)
+	if !ok || norm == "" {
+		return h.deleteSystemMetadataKey(ctx, issue, key)
+	}
+	return h.setSystemMetadataKey(ctx, issue, key, norm)
 }
 
 // agentRunOnIssue returns the calling agent's run when it works on this issue,

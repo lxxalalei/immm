@@ -9,16 +9,32 @@ import {
   Link2,
   Plus,
   Search,
+  Settings2,
   X,
 } from "@multica/ui/icons";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { api, type IssueGitRefDTO } from "@multica/core/api";
+import {
+  api,
+  type IssueGitRefDTO,
+  type IssueLinkTypeDTO,
+} from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { useUpdateIssueBlockers, useUpdateIssueBlocking, useAddIssueRelatedLink, useDeleteIssueGitRef, useRemoveIssueRelatedLink } from "@multica/core/issues/blockers";
-import { issueDuplicatesOptions, issueLinksOptions } from "@multica/core/issues/queries";
+import {
+  useAddIssueRelatedLink,
+  useAddIssueTypedLink,
+  useDeleteIssueGitRef,
+  useRemoveIssueRelatedLink,
+  useUpdateIssueBlockers,
+  useUpdateIssueBlocking,
+} from "@multica/core/issues/blockers";
+import {
+  issueDuplicatesOptions,
+  issueLinksOptions,
+  issueLinkTypeListOptions,
+} from "@multica/core/issues/queries";
 import { useModalStore } from "@multica/core/modals";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { searchIssues } from "@multica/core/search-index";
@@ -29,8 +45,7 @@ import { AppLink } from "../../navigation";
 import { issueRelations } from "../utils/relations";
 import { StatusIcon } from "./status-icon";
 
-export type RelationCreateKind = "related" | "blocking" | "blocked_by" | "duplicate";
-type LinkableRelationKind = Exclude<RelationCreateKind, "duplicate">;
+export type RelationCreateKind = string;
 
 interface UnifiedRelationItem {
   key: string;
@@ -40,17 +55,28 @@ interface UnifiedRelationItem {
   status: string;
   assigneeType?: string | null;
   assigneeId?: string | null;
-  kind: "blocked_by" | "blocking" | "related" | "duplicate";
+  groupKey: string;
   relationLabel: string;
   viaStage?: boolean;
   onRemove?: () => void;
 }
 
-const RELATION_KIND_OPTIONS: { value: RelationCreateKind; label: string }[] = [
-  { value: "related", label: "相关联 (relates to)" },
-  { value: "blocking", label: "阻塞下游 (blocks)" },
-  { value: "blocked_by", label: "被阻塞 (blocked by)" },
-  { value: "duplicate", label: "标记重复 (duplicates)" },
+interface RelationSelectOption {
+  value: string;
+  label: string;
+  kind: "related" | "blocking" | "blocked_by" | "typed";
+  linkTypeId?: string;
+  direction?: "outward" | "inward";
+}
+
+const FALLBACK_LINK_TYPES: Pick<
+  IssueLinkTypeDTO,
+  "id" | "key" | "name" | "outward_label" | "inward_label" | "is_system"
+>[] = [
+  { id: "builtin:blocks", key: "blocks", name: "阻塞", outward_label: "阻塞", inward_label: "被阻塞", is_system: true },
+  { id: "builtin:clones", key: "clones", name: "克隆", outward_label: "克隆", inward_label: "被克隆", is_system: true },
+  { id: "builtin:duplicates", key: "duplicates", name: "重复", outward_label: "重复", inward_label: "被重复", is_system: true },
+  { id: "builtin:relates", key: "relates", name: "相关", outward_label: "相关", inward_label: "相关", is_system: true },
 ];
 
 export function IssueRelationsMainPanel({
@@ -80,7 +106,7 @@ export function IssueRelationsMainPanel({
     if (next) setCollapsed(false);
   };
 
-  const [kind, setKind] = useState<RelationCreateKind>("related");
+  const [selectedOptionValue, setSelectedOptionValue] = useState<string>("related");
   const [queryText, setQueryText] = useState("");
   const [searchResults, setSearchResults] = useState<Issue[]>([]);
   const [searching, setSearching] = useState(false);
@@ -89,11 +115,13 @@ export function IssueRelationsMainPanel({
   const blockedByMutation = useUpdateIssueBlockers(wsId, issue.id);
   const blockingMutation = useUpdateIssueBlocking(wsId, issue.id);
   const addRelated = useAddIssueRelatedLink(wsId, issue.id);
+  const addTyped = useAddIssueTypedLink(wsId, issue.id);
   const removeRelated = useRemoveIssueRelatedLink(wsId, issue.id);
   const deleteGitRef = useDeleteIssueGitRef(wsId, issue.id);
 
   const linksEnabled = Boolean(wsId && issue.id && typeof api?.listIssueLinks === "function");
   const duplicatesEnabled = Boolean(wsId && issue.id && typeof api?.listIssueDuplicates === "function");
+  const linkTypesEnabled = Boolean(wsId && typeof api?.listIssueLinkTypes === "function");
 
   const { data: linksData } = useQuery({
     ...issueLinksOptions(wsId, issue.id),
@@ -103,9 +131,74 @@ export function IssueRelationsMainPanel({
     ...issueDuplicatesOptions(wsId, issue.id),
     enabled: duplicatesEnabled,
   });
+  const { data: fetchedLinkTypes } = useQuery({
+    ...issueLinkTypeListOptions(wsId),
+    enabled: linkTypesEnabled,
+  });
+
+  const linkTypes = fetchedLinkTypes && fetchedLinkTypes.length > 0 ? fetchedLinkTypes : FALLBACK_LINK_TYPES;
+
+  const relationOptions = useMemo<RelationSelectOption[]>(() => {
+    const opts: RelationSelectOption[] = [];
+    for (const lt of linkTypes) {
+      if (lt.key === "relates") {
+        opts.push({
+          value: "related",
+          label: lt.outward_label || lt.name,
+          kind: "related",
+        });
+        continue;
+      }
+      if (lt.key === "blocks") {
+        opts.push({
+          value: "blocking",
+          label: lt.outward_label || "阻塞",
+          kind: "blocking",
+        });
+        opts.push({
+          value: "blocked_by",
+          label: lt.inward_label || "被阻塞",
+          kind: "blocked_by",
+        });
+        continue;
+      }
+      const isPersistedType = !lt.id.startsWith("builtin:");
+      if (!isPersistedType) {
+        if (lt.key === "duplicates") {
+          opts.push({ value: "duplicate", label: lt.outward_label, kind: "typed", linkTypeId: lt.id, direction: "outward" });
+        }
+        continue;
+      }
+      opts.push({
+        value: `typed:${lt.id}:outward`,
+        label: lt.outward_label,
+        kind: "typed",
+        linkTypeId: lt.id,
+        direction: "outward",
+      });
+      if (lt.inward_label && lt.inward_label !== lt.outward_label) {
+        opts.push({
+          value: `typed:${lt.id}:inward`,
+          label: lt.inward_label,
+          kind: "typed",
+          linkTypeId: lt.id,
+          direction: "inward",
+        });
+      }
+    }
+    return opts;
+  }, [linkTypes]);
+
+  const activeOption = useMemo(() => {
+    return (
+      relationOptions.find((o) => o.value === selectedOptionValue) ??
+      relationOptions[0] ?? { value: "related", label: "相关", kind: "related" as const }
+    );
+  }, [relationOptions, selectedOptionValue]);
 
   const blockerRelations = issueRelations(issue, dupData?.duplicates);
   const relatedLinks = linksData?.related ?? [];
+  const typedLinks = linksData?.typed_links ?? [];
   const gitRefs: IssueGitRefDTO[] = linksData?.git_refs ?? [];
 
   const unifiedRows = useMemo<UnifiedRelationItem[]>(() => {
@@ -117,7 +210,7 @@ export function IssueRelationsMainPanel({
         identifier: b.identifier,
         title: b.title,
         status: b.status,
-        kind: "blocked_by",
+        groupKey: "blocked_by",
         relationLabel: "被阻塞",
         viaStage: b.via === "stage",
         onRemove:
@@ -141,8 +234,8 @@ export function IssueRelationsMainPanel({
         identifier: d.identifier,
         title: d.title,
         status: d.status,
-        kind: "blocking",
-        relationLabel: "阻塞下游",
+        groupKey: "blocking",
+        relationLabel: "阻塞",
         viaStage: d.via === "stage",
         onRemove:
           !readOnly && d.via === "manual"
@@ -158,6 +251,27 @@ export function IssueRelationsMainPanel({
             : undefined,
       });
     }
+    for (const tl of typedLinks) {
+      list.push({
+        key: `typed:${tl.id}`,
+        issueId: tl.issue_id,
+        identifier: tl.identifier,
+        title: tl.title,
+        status: tl.status,
+        assigneeType: tl.assignee_type,
+        assigneeId: tl.assignee_id,
+        groupKey: `typed:${tl.link_type_id}:${tl.direction}`,
+        relationLabel: tl.relation_label,
+        onRemove: !readOnly
+          ? () => {
+              removeRelated.mutate(tl.id, {
+                onSuccess: () => toast.success(`已移除「${tl.relation_label}」关联 ${tl.identifier}`),
+                onError: (e) => toast.error(e instanceof Error ? e.message : "移除失败"),
+              });
+            }
+          : undefined,
+      });
+    }
     for (const rel of relatedLinks) {
       list.push({
         key: `related:${rel.issue_id}`,
@@ -167,8 +281,8 @@ export function IssueRelationsMainPanel({
         status: rel.status,
         assigneeType: rel.assignee_type,
         assigneeId: rel.assignee_id,
-        kind: "related",
-        relationLabel: "相关联",
+        groupKey: "related",
+        relationLabel: "相关",
         onRemove: !readOnly
           ? () => {
               removeRelated.mutate(rel.issue_id, {
@@ -186,8 +300,8 @@ export function IssueRelationsMainPanel({
         identifier: dup.identifier,
         title: dup.title,
         status: dup.status,
-        kind: "duplicate",
-        relationLabel: "重复工单",
+        groupKey: "duplicate_legacy",
+        relationLabel: "被重复",
       });
     }
     return list;
@@ -195,6 +309,7 @@ export function IssueRelationsMainPanel({
     blockerRelations.blockedBy,
     blockerRelations.blocking,
     blockerRelations.duplicates,
+    typedLinks,
     relatedLinks,
     readOnly,
     blockedByMutation,
@@ -202,13 +317,30 @@ export function IssueRelationsMainPanel({
     removeRelated,
   ]);
 
+  const groupedRows = useMemo(() => {
+    const groups: { key: string; label: string; items: UnifiedRelationItem[] }[] = [];
+    const byKey = new Map<string, { key: string; label: string; items: UnifiedRelationItem[] }>();
+    for (const row of unifiedRows) {
+      let group = byKey.get(row.groupKey);
+      if (!group) {
+        group = { key: row.groupKey, label: row.relationLabel, items: [] };
+        byKey.set(row.groupKey, group);
+        groups.push(group);
+      }
+      group.items.push(row);
+    }
+    return groups;
+  }, [unifiedRows]);
+
   const excludeIds = useMemo(() => {
     const ids = new Set<string>([issue.id]);
     for (const row of unifiedRows) {
-      ids.add(row.issueId);
+      if (row.groupKey === activeOption.value) {
+        ids.add(row.issueId);
+      }
     }
     return ids;
-  }, [issue.id, unifiedRows]);
+  }, [issue.id, unifiedRows, activeOption.value]);
 
   useEffect(() => {
     if (!isLinking) {
@@ -254,35 +386,33 @@ export function IssueRelationsMainPanel({
     blockedByMutation.isPending ||
     blockingMutation.isPending ||
     addRelated.isPending ||
+    addTyped.isPending ||
     removeRelated.isPending ||
     deleteGitRef.isPending;
 
-  const attachRelation = async (
-    targetId: string,
-    targetIdentifier: string,
-    relKind: LinkableRelationKind,
-    toastVerb: string,
-  ) => {
-    if (relKind === "related") {
-      await addRelated.mutateAsync(targetId);
-    } else if (relKind === "blocked_by") {
-      await blockedByMutation.mutateAsync({ blocked_by: [targetId] });
-    } else {
-      await blockingMutation.mutateAsync({ dependentId: targetId });
-    }
-    toast.success(`${toastVerb} ${targetIdentifier}`);
-  };
-
   const handleLinkTarget = async (target: Issue) => {
     if (mutationPending) return;
-    if (kind === "duplicate") {
+    if (activeOption.value === "duplicate") {
       setLinking(false);
       setQueryText("");
       openModal("issue-mark-duplicate", { issueId: issue.id });
       return;
     }
     try {
-      await attachRelation(target.id, target.identifier, kind, "已关联");
+      if (activeOption.kind === "related") {
+        await addRelated.mutateAsync(target.id);
+      } else if (activeOption.kind === "blocked_by") {
+        await blockedByMutation.mutateAsync({ blocked_by: [target.id] });
+      } else if (activeOption.kind === "blocking") {
+        await blockingMutation.mutateAsync({ dependentId: target.id });
+      } else if (activeOption.linkTypeId && activeOption.direction) {
+        await addTyped.mutateAsync({
+          targetIssueId: target.id,
+          linkTypeId: activeOption.linkTypeId,
+          direction: activeOption.direction,
+        });
+      }
+      toast.success(`已添加「${activeOption.label}」关联 ${target.identifier}`);
       setQueryText("");
       setLinking(false);
     } catch (err) {
@@ -301,6 +431,8 @@ export function IssueRelationsMainPanel({
     });
   };
 
+  const linkTypesSettingsHref =
+    typeof paths?.settings === "function" ? `${paths.settings()}?tab=link-types` : null;
   const totalRelations = unifiedRows.length + blockerRelations.restricted;
 
   return (
@@ -325,6 +457,15 @@ export function IssueRelationsMainPanel({
 
         {!readOnly && (
           <div className="flex items-center gap-0.5">
+            {linkTypesSettingsHref && (
+              <AppLink
+                href={linkTypesSettingsHref}
+                title="配置任务关联类型"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/relations:opacity-100 focus-visible:opacity-100"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </AppLink>
+            )}
             <IconButton
               label="关联已有工单"
               tooltipSide="bottom"
@@ -350,24 +491,24 @@ export function IssueRelationsMainPanel({
       </div>
 
       {!collapsed && (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {isLinking && !readOnly && (
             <div className="rounded-lg border border-border bg-card p-2.5 space-y-2 shadow-2xs">
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label="关联类型"
-                  value={kind}
+                  value={activeOption.value}
                   onChange={(e) => {
-                    const nextKind = e.target.value as RelationCreateKind;
-                    setKind(nextKind);
-                    if (nextKind === "duplicate") {
+                    const nextVal = e.target.value;
+                    setSelectedOptionValue(nextVal);
+                    if (nextVal === "duplicate") {
                       setLinking(false);
                       openModal("issue-mark-duplicate", { issueId: issue.id });
                     }
                   }}
                   className="h-7 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground outline-none focus:border-ring"
                 >
-                  {RELATION_KIND_OPTIONS.map((opt) => (
+                  {relationOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -432,7 +573,7 @@ export function IssueRelationsMainPanel({
                         <span className="truncate text-foreground">{cand.title}</span>
                       </span>
                       <span className="shrink-0 text-[11px] text-muted-foreground">
-                        选择关联
+                        {activeOption.label}
                       </span>
                     </button>
                   ))
@@ -441,64 +582,69 @@ export function IssueRelationsMainPanel({
             </div>
           )}
 
-          {unifiedRows.length > 0 && (
-            <div className="overflow-hidden rounded-lg border bg-card/30 divide-y divide-border/60">
-              {unifiedRows.map((row) => (
-                <div
-                  key={row.key}
-                  className="group/linkrow flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-accent/40"
-                >
-                  <AppLink
-                    href={paths.issueDetail(issueRouteRef({ id: row.issueId, identifier: row.identifier }))}
-                    title={`${row.relationLabel} · ${row.title}`}
-                    className="flex min-w-0 flex-1 items-center gap-2"
+          {groupedRows.map((group) => (
+            <div key={group.key} className="space-y-1">
+              <div className="px-0.5 text-[11px] font-medium text-muted-foreground">
+                {group.label}
+              </div>
+              <div className="overflow-hidden rounded-lg border bg-card/30 divide-y divide-border/60">
+                {group.items.map((row) => (
+                  <div
+                    key={row.key}
+                    className="group/linkrow flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-accent/40"
                   >
-                    <StatusIcon
-                      status={row.status}
-                      category={categoryOf(row.status)}
-                      color={colorOf(row.status)}
-                      icon={iconOf(row.status)}
-                      className="size-3.5 shrink-0"
-                    />
-                    <span className="shrink-0 font-mono text-caption text-muted-foreground tabular-nums">
-                      {row.identifier}
-                    </span>
-                    <span className="truncate text-body text-foreground group-hover/linkrow:underline">
-                      {row.title}
-                    </span>
-                  </AppLink>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {row.viaStage && (
-                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                        阶段自动
-                      </span>
-                    )}
-                    {row.assigneeType && row.assigneeId && (
-                      <ActorAvatar
-                        actorType={row.assigneeType}
-                        actorId={row.assigneeId}
-                        size="xs"
+                    <AppLink
+                      href={paths.issueDetail(issueRouteRef({ id: row.issueId, identifier: row.identifier }))}
+                      title={`${row.relationLabel} · ${row.title}`}
+                      className="flex min-w-0 flex-1 items-center gap-2"
+                    >
+                      <StatusIcon
+                        status={row.status}
+                        category={categoryOf(row.status)}
+                        color={colorOf(row.status)}
+                        icon={iconOf(row.status)}
+                        className="size-3.5 shrink-0"
                       />
-                    )}
-                    {row.onRemove && (
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        disabled={mutationPending}
-                        aria-label={`移除关联 ${row.identifier}`}
-                        onClick={row.onRemove}
-                        className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/linkrow:opacity-100 focus-visible:opacity-100"
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    )}
+                      <span className="shrink-0 font-mono text-caption text-muted-foreground tabular-nums">
+                        {row.identifier}
+                      </span>
+                      <span className="truncate text-body text-foreground group-hover/linkrow:underline">
+                        {row.title}
+                      </span>
+                    </AppLink>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {row.viaStage && (
+                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          阶段自动
+                        </span>
+                      )}
+                      {row.assigneeType && row.assigneeId && (
+                        <ActorAvatar
+                          actorType={row.assigneeType}
+                          actorId={row.assigneeId}
+                          size="xs"
+                        />
+                      )}
+                      {row.onRemove && (
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={mutationPending}
+                          aria-label={`移除关联 ${row.identifier}`}
+                          onClick={row.onRemove}
+                          className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/linkrow:opacity-100 focus-visible:opacity-100"
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          )}
+          ))}
 
           {blockerRelations.restricted > 0 && (
             <div className="rounded-md border border-dashed border-border/70 px-3 py-1.5 text-xs text-muted-foreground">

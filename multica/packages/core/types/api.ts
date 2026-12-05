@@ -1,4 +1,4 @@
-import type { Issue, IssueMetadata, IssueStatus, IssueStatusCategory, IssuePriority, IssueAssigneeType } from "./issue";
+import type { Issue, IssueMetadata, IssueStatus, IssueStatusCategory, IssuePriority, IssueAssigneeType, IssueTaskType } from "./issue";
 import type { IssuePropertyValues, PropertyFilterValue } from "./property";
 import type { MemberRole } from "./workspace";
 import type { Project, ProjectStatus } from "./project";
@@ -10,6 +10,7 @@ export interface CreateIssueRequest {
   description?: string;
   status?: IssueStatus;
   priority?: IssuePriority;
+  task_type?: IssueTaskType | string | null;
   assignee_type?: IssueAssigneeType;
   assignee_id?: string;
   parent_issue_id?: string;
@@ -66,6 +67,7 @@ export interface UpdateIssueRequest {
   description_base?: string;
   status?: IssueStatus;
   priority?: IssuePriority;
+  task_type?: IssueTaskType | string | null;
   assignee_type?: IssueAssigneeType | null;
   assignee_id?: string | null;
   position?: number;

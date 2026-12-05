@@ -7,6 +7,7 @@ import { IssueRelationsMainPanel } from "./issue-relations-main-panel";
 const mocks = vi.hoisted(() => ({
   createIssue: vi.fn(),
   listIssueLinks: vi.fn(),
+  listIssueLinkTypes: vi.fn(),
   addIssueRelatedLink: vi.fn(),
   removeIssueRelatedLink: vi.fn(),
   deleteIssueGitRef: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock("@multica/core/api", () => ({
   api: {
     createIssue: mocks.createIssue,
     listIssueLinks: mocks.listIssueLinks,
+    listIssueLinkTypes: mocks.listIssueLinkTypes,
     addIssueRelatedLink: mocks.addIssueRelatedLink,
     removeIssueRelatedLink: mocks.removeIssueRelatedLink,
     deleteIssueGitRef: mocks.deleteIssueGitRef,
@@ -126,6 +128,14 @@ function renderPanel() {
 describe("IssueRelationsMainPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.listIssueLinkTypes.mockResolvedValue({
+      link_types: [
+        { id: "lt-blocks", workspace_id: "ws-1", key: "blocks", name: "阻塞", outward_label: "阻塞", inward_label: "被阻塞", is_system: true, position: 1, usage_count: 0, created_at: "", updated_at: "" },
+        { id: "lt-clones", workspace_id: "ws-1", key: "clones", name: "克隆", outward_label: "克隆", inward_label: "被克隆", is_system: true, position: 2, usage_count: 0, created_at: "", updated_at: "" },
+        { id: "lt-relates", workspace_id: "ws-1", key: "relates", name: "相关", outward_label: "相关", inward_label: "相关", is_system: true, position: 4, usage_count: 1, created_at: "", updated_at: "" },
+        { id: "lt-cause", workspace_id: "ws-1", key: "custom_cause", name: "因果", outward_label: "导致", inward_label: "由其导致", is_system: false, position: 5, usage_count: 1, created_at: "", updated_at: "" },
+      ],
+    });
     mocks.listIssueDuplicates.mockResolvedValue({ duplicates: [] });
     mocks.listIssueLinks.mockResolvedValue({
       related: [
@@ -136,6 +146,24 @@ describe("IssueRelationsMainPanel", () => {
           title: "Issue 双栏详情",
           status: "in_review",
           priority: "medium",
+          project_id: "proj-1",
+          assignee_type: null,
+          assignee_id: null,
+        },
+      ],
+      typed_links: [
+        {
+          id: "dep-typed-1",
+          link_type_id: "lt-cause",
+          link_type_key: "custom_cause",
+          link_type_name: "因果",
+          direction: "outward",
+          relation_label: "导致",
+          issue_id: "iss-8",
+          identifier: "HXIM-8",
+          title: "后续异常触发",
+          status: "todo",
+          priority: "high",
           project_id: "proj-1",
           assignee_type: null,
           assignee_id: null,
@@ -182,15 +210,32 @@ describe("IssueRelationsMainPanel", () => {
     mocks.deleteIssueGitRef.mockResolvedValue({ ok: true });
   });
 
-  it("renders blocked_by, related links, and git refs cleanly without visual relation clutter", async () => {
+  it("renders blocked_by, related links, custom typed links, and git refs grouped Jira-style", async () => {
     renderPanel();
 
     expect(await screen.findByText("HXIM-4")).toBeInTheDocument();
     expect(screen.getByText("HXIM-26")).toBeInTheDocument();
+    expect(screen.getByText("HXIM-8")).toBeInTheDocument();
     expect(screen.getByText("docs/第五阶段.md")).toBeInTheDocument();
-    expect(screen.queryByText("相关联")).not.toBeInTheDocument();
-    expect(screen.queryByText("被阻塞")).not.toBeInTheDocument();
-    expect(screen.queryByText("阻塞下游")).not.toBeInTheDocument();
+    expect(screen.getByText("被阻塞")).toBeInTheDocument();
+    expect(screen.getByText("导致")).toBeInTheDocument();
+    expect(screen.getByText("相关")).toBeInTheDocument();
+  });
+
+  it("links an existing issue using a custom directional link type", async () => {
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "关联已有工单" }));
+    const select = screen.getByLabelText("关联类型");
+    fireEvent.change(select, { target: { value: "typed:lt-cause:inward" } });
+    fireEvent.click(await screen.findByText("新增关联候选任务"));
+
+    await waitFor(() => {
+      expect(mocks.addIssueRelatedLink).toHaveBeenCalledWith("iss-1", "iss-99", {
+        link_type_id: "lt-cause",
+        direction: "inward",
+      });
+    });
   });
 
   it("links an existing issue when clicking the link icon button", async () => {

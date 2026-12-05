@@ -13,3 +13,9 @@ export {
   isNumericIssuePriority,
   PRIORITY_CONFIG,
 } from "./priority";
+export {
+  TASK_TYPE_ORDER,
+  TASK_TYPE_CONFIG,
+  normalizeIssueTaskType,
+  resolveIssueTaskType,
+} from "./task-type";

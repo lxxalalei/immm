@@ -1,6 +1,7 @@
 export { PropertyPicker, PickerItem, PickerSection, PickerEmpty } from "./property-picker";
 export { StatusPicker } from "./status-picker";
 export { PriorityPicker } from "./priority-picker";
+export { TaskTypePicker } from "./task-type-picker";
 export { StagePicker } from "./stage-picker";
 export { AssigneePicker, AssigneePickerPanel, canAssignAgent } from "./assignee-picker";
 export { StartDatePicker } from "./start-date-picker";

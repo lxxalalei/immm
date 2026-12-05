@@ -2516,6 +2516,16 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				})
 			})
 
+			// Issue link types (Jira-style directional link catalog).
+			r.Route("/api/issue-link-types", func(r chi.Router) {
+				r.Get("/", h.ListIssueLinkTypes)
+				r.Post("/", h.CreateIssueLinkType)
+				r.Route("/{id}", func(r chi.Router) {
+					r.Patch("/", h.UpdateIssueLinkType)
+					r.Delete("/", h.DeleteIssueLinkType)
+				})
+			})
+
 			// Issue status catalog (MUL-6243). Reads are open to any member —
 			// every client needs the catalog to render a status. Writes are
 			// gated to workspace owner/admin inside the handlers.

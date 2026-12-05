@@ -1593,6 +1593,13 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			},
 		},
 		{
+			name: "delete issue link types",
+			run: func() error {
+				_, err := tx.Exec(ctx, "DELETE FROM issue_link_type WHERE workspace_id = $1", requester.WorkspaceID)
+				return err
+			},
+		},
+		{
 			name: "delete docs",
 			run:  func() error { return qtx.DeleteWorkspaceDocs(ctx, requester.WorkspaceID) },
 		},

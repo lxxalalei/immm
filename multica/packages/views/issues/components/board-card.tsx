@@ -14,7 +14,7 @@ import { propertyListOptions } from "@multica/core/properties";
 import { CustomPropertyValueDisplay } from "./pickers/custom-property-picker";
 import { descriptionPreview } from "./description-preview";
 import { formatDateOnly, isPastDateOnly } from "@multica/core/issues/date";
-import { CalendarClock, CalendarDays, PanelRight, UserRound } from "@multica/ui/icons";
+import { CalendarClock, CalendarDays, UserRound } from "@multica/ui/icons";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { CardControl } from "../../common/card-control";
 import { PropertyIcon } from "../../common/property-icon";
@@ -22,8 +22,9 @@ import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useLocale, useT } from "../../i18n";
 import { ProjectIcon } from "../../projects/components/project-icon";
 import { PriorityIcon } from "./priority-icon";
-import { StatusIcon } from "./status-icon";
-import { PriorityPicker, AssigneePicker, StartDatePicker, DueDatePicker, StatusPicker } from "./pickers";
+import { TaskTypeIcon } from "./task-type-icon";
+import { resolveIssueTaskType } from "@multica/core/issues/config";
+import { PriorityPicker, AssigneePicker, StartDatePicker, DueDatePicker, TaskTypePicker } from "./pickers";
 import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { propertyIdFromViewKey } from "@multica/core/issues/stores/view-store";
 import { ProgressRing } from "./progress-ring";
@@ -32,7 +33,6 @@ import { IssueActionsContextMenu } from "../actions";
 import { runConfirmIntent } from "../actions/run-confirm-gate";
 import { LabelChip } from "../../labels/label-chip";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
-import { CustomStatusChip, useIsCustomStatus } from "./custom-status-chip";
 import { IssueBlockedMarker } from "./issue-blockers";
 import { IssueDuplicateOfMarker } from "./issue-duplicates";
 import { IssuePullRequestChips, useIssuePullRequestSummaries } from "./pull-request-chips";
@@ -100,7 +100,7 @@ export const BoardCardContent = memo(function BoardCardContent({
   const labels = issue.labels ?? [];
 
   const surfaceActions = useIssueSurfaceActionsOptional();
-  const { entryOf, categoryOf, colorOf, iconOf } = useIssueStatuses(cardWsId);
+  const { entryOf } = useIssueStatuses(cardWsId);
   const openModal = useModalStore((s) => s.open);
   // Card pickers are single-issue writes like the right-click menu on this same
   // card, so handing the issue to an agent confirms first (MUL-6463).
@@ -128,7 +128,6 @@ export const BoardCardContent = memo(function BoardCardContent({
     (s) => s.issue_id === issue.id,
   );
   const projectCodeMap = useProjectCodeMap(cardWsId);
-  const peek = useIssuePeekActions();
   const displayKey = displayIssueKey(issue, projectCodeMap);
   const storyPoints = issueStoryPoints(issue);
   const hasRdGate =
@@ -141,8 +140,7 @@ export const BoardCardContent = memo(function BoardCardContent({
     rdState?.qa_gate_status === "rejected";
   const hasAgileChips = storyPoints !== null || !!extLink || hasRdGate;
 
-  const showPriority = storeProperties.priority;
-  const hasPriorityValue = issue.priority !== "none";
+  const showPriority = storeProperties.priority && issue.priority !== "none";
   const showDescription = storeProperties.description && issue.description;
   const showAssigneeSection = storeProperties.assignee && cardGrouping !== "assignee";
   const showStartDate = storeProperties.startDate && issue.start_date;
@@ -153,19 +151,11 @@ export const BoardCardContent = memo(function BoardCardContent({
   const showLabels = storeProperties.labels && labels.length > 0;
   const pullRequests = useIssuePullRequestSummaries(issue.id, storeProperties.pullRequests);
   const showPullRequests = storeProperties.pullRequests && pullRequests.length > 0;
-  // Keeps the chip row from rendering an empty flex container when the status
-  // chip is the only thing in it and it decides to render nothing.
-  const showCustomStatus = useIsCustomStatus(issue.status);
 
   const priorityLabel = t(($) => $.priority[issue.priority]);
-  const priorityTrigger = hasPriorityValue ? (
-    <PriorityIcon priority={issue.priority} />
-  ) : (
-    <span className="text-[11px] leading-none tracking-wider text-muted-foreground/55">···</span>
-  );
   const priorityNode = showPriority ? (
     canEdit ? (
-      <CardControl className="flex shrink-0">
+      <CardControl className="mt-[1px] flex shrink-0">
         <PriorityPicker
           priority={issue.priority}
           onUpdate={handleUpdate}
@@ -174,22 +164,38 @@ export const BoardCardContent = memo(function BoardCardContent({
             <button
               type="button"
               aria-label={priorityLabel}
-              className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs hover:bg-muted/60"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs hover:bg-muted/60"
             >
-              {priorityTrigger}
+              <PriorityIcon priority={issue.priority} />
             </button>
           }
         />
       </CardControl>
-    ) : hasPriorityValue ? (
+    ) : (
       <span
         aria-label={priorityLabel}
-        className="inline-flex size-5 shrink-0 items-center justify-center"
+        className="mt-[1px] inline-flex size-4 shrink-0 items-center justify-center"
       >
         <PriorityIcon priority={issue.priority} />
       </span>
-    ) : null
+    )
   ) : null;
+
+  const taskType = resolveIssueTaskType(issue);
+  const taskTypeNode = canEdit ? (
+    <CardControl className="mt-[2px] flex shrink-0">
+      <TaskTypePicker
+        taskType={taskType}
+        onUpdate={handleUpdate}
+        align="start"
+        trigger={<TaskTypeIcon type={taskType} />}
+      />
+    </CardControl>
+  ) : (
+    <span className="mt-[2px] flex shrink-0">
+      <TaskTypeIcon type={taskType} />
+    </span>
+  );
 
   const assigneeInner = hasAssignee ? (
     <ActorAvatar
@@ -225,45 +231,12 @@ export const BoardCardContent = memo(function BoardCardContent({
     ) : null
   ) : null;
 
-  const statusIconGlyph = (
-    <StatusIcon
-      status={issue.status}
-      category={categoryOf(issue.status)}
-      color={colorOf(issue.status)}
-      icon={iconOf(issue.status)}
-      className="h-[15px] w-[15px] shrink-0"
-    />
-  );
-
-  const statusNode = canEdit ? (
-    <CardControl className="mt-[2px] flex shrink-0">
-      <StatusPicker
-        status={issue.status}
-        onUpdate={handleUpdate}
-        projectId={issue.project_id}
-        issue={issue}
-        align="start"
-        trigger={statusIconGlyph}
-      />
-    </CardControl>
-  ) : (
-    <span className="mt-[2px] flex shrink-0">{statusIconGlyph}</span>
-  );
-
-  const createdDateStr = formatDate(issue.created_at, locale);
-  const createdText = createdDateStr
-    ? locale.startsWith("zh")
-      ? `创建于 ${createdDateStr}`
-      : `Created ${createdDateStr}`
-    : "";
-
   const hasPills =
     showLabels ||
     showChildProgress ||
     showStartDate ||
     showDueDate ||
     showProject ||
-    showCustomStatus ||
     showPullRequests ||
     cardCustomProperties.length > 0 ||
     hasAgileChips;
@@ -275,7 +248,7 @@ export const BoardCardContent = memo(function BoardCardContent({
       data-priority={issue.priority}
       data-assignee-type={issue.assignee_type ?? "none"}
       className="rounded-board-card border-[0.5px] border-board-card-border bg-board-card py-[var(--board-card-padding-y,var(--space-sm,0.75rem))] px-[var(--board-card-padding-x,0.75rem)] shadow-[var(--board-card-shadow,var(--surface-shadow))] transition-colors group-hover/card:border-foreground/15 group-hover/card:bg-board-card-hover group-data-[popup-open]/card:border-foreground/15 group-data-[popup-open]/card:bg-board-card-hover group-data-[peeked]/card:ring-2 group-data-[peeked]/card:ring-brand/50 group-data-[cursor]/card:border-foreground/15 group-data-[cursor]/card:bg-board-card-hover group-data-[cursor]/card:ring-1 group-data-[cursor]/card:ring-ring/60">
-      {/* Row 1: identifier + markers (left), activity + quick-peek + avatar (right) */}
+      {/* Row 1: identifier + markers (left), activity + avatar (right) */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <p className="truncate text-caption font-medium text-muted-foreground tabular-nums">
@@ -286,30 +259,14 @@ export const BoardCardContent = memo(function BoardCardContent({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <IssueAgentActivityIndicator issueId={issue.id} />
-          {peek && (
-            <CardControl>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  peek.open(issue.id);
-                }}
-                title="在右侧抽屉快速预览 (Space)"
-                aria-label="在右侧抽屉预览工单"
-                className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
-              >
-                <PanelRight className="size-3" />
-              </button>
-            </CardControl>
-          )}
           {assigneeNode}
         </div>
       </div>
 
-      {/* Row 2: Status icon + Title (+ optional description preview) */}
+      {/* Row 2: Priority badge + Task type icon + Title */}
       <div className="mt-1.5 flex items-start gap-1.5">
-        {statusNode}
+        {priorityNode}
+        {taskTypeNode}
         <div className="min-w-0 flex-1">
           <p className="text-body font-medium leading-snug cjk:leading-normal line-clamp-2">
             {issue.title}
@@ -330,7 +287,6 @@ export const BoardCardContent = memo(function BoardCardContent({
       {hasPills && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <UnifiedCardAgileChips issue={issue} link={extLink} rdState={rdState} />
-          <CustomStatusChip status={issue.status} />
           {showLabels && labels.slice(0, 2).map((label) => (
             <LabelChip key={label.id} label={label} />
           ))}
@@ -416,16 +372,6 @@ export const BoardCardContent = memo(function BoardCardContent({
               <CustomPropertyValueDisplay property={property} value={issue.properties?.[property.id]} />
             </span>
           ))}
-        </div>
-      )}
-
-      {/* Row 4: Creation date (left), numeric priority 1-9 (right) */}
-      {(createdText || priorityNode) && (
-        <div className="mt-2.5 flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[11px] text-muted-foreground/80 tabular-nums">
-            {createdText}
-          </span>
-          {priorityNode}
         </div>
       )}
     </div>

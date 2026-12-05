@@ -94,3 +94,30 @@ func TestWorkflowManualExecutionAndTransitionGuards(t *testing.T) {
 
 	updateIssueForTest(t, created.ID, map[string]any{"status": "done"}).Want(http.StatusOK)
 }
+
+func TestIssueTaskTypePersistence(t *testing.T) {
+	var created IssueResponse
+	testutil.Call(t, testHandler.CreateIssue, newRequest(http.MethodPost, "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
+		"title":     "Requirement issue",
+		"task_type": "requirement",
+	})).Want(http.StatusCreated).JSON(&created)
+	if created.Metadata["task_type"] != "requirement" {
+		t.Fatalf("expected metadata.task_type=requirement on create, got %#v", created.Metadata)
+	}
+
+	var updated IssueResponse
+	updateIssueForTest(t, created.ID, map[string]any{"task_type": "bug"}).Want(http.StatusOK).JSON(&updated)
+	if updated.Metadata["task_type"] != "bug" {
+		t.Fatalf("expected metadata.task_type=bug on update, got %#v", updated.Metadata)
+	}
+
+	// Clearing task_type removes metadata.task_type cleanly.
+	var cleared IssueResponse
+	updateIssueForTest(t, created.ID, map[string]any{"task_type": ""}).Want(http.StatusOK).JSON(&cleared)
+	if _, ok := cleared.Metadata["task_type"]; ok {
+		t.Fatalf("expected metadata.task_type cleared, got %#v", cleared.Metadata)
+	}
+
+	// Invalid task_type returns 400.
+	updateIssueForTest(t, created.ID, map[string]any{"task_type": "invalid_type"}).Want(http.StatusBadRequest)
+}

@@ -55,12 +55,74 @@ export function useAddIssueRelatedLink(wsId: string, issueId: string) {
   });
 }
 
+export function useAddIssueTypedLink(wsId: string, issueId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      targetIssueId,
+      linkTypeId,
+      direction,
+    }: {
+      targetIssueId: string;
+      linkTypeId: string;
+      direction: "outward" | "inward";
+    }) => api.addIssueRelatedLink(issueId, targetIssueId, { link_type_id: linkTypeId, direction }),
+    onSuccess: (data) => {
+      qc.setQueryData(issueKeys.links(wsId, issueId), data);
+      void qc.invalidateQueries({ queryKey: issueKeys.linksAll(wsId) });
+      void qc.invalidateQueries({ queryKey: issueKeys.linkTypes(wsId) });
+    },
+  });
+}
+
+export function useCreateIssueLinkType(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { name: string; outward_label: string; inward_label: string }) =>
+      api.createIssueLinkType(data),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: issueKeys.linkTypes(wsId) });
+    },
+  });
+}
+
+export function useUpdateIssueLinkType(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...data
+    }: {
+      id: string;
+      name?: string;
+      outward_label?: string;
+      inward_label?: string;
+    }) => api.updateIssueLinkType(id, data),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: issueKeys.linkTypes(wsId) });
+      void qc.invalidateQueries({ queryKey: issueKeys.linksAll(wsId) });
+    },
+  });
+}
+
+export function useDeleteIssueLinkType(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteIssueLinkType(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: issueKeys.linkTypes(wsId) });
+      void qc.invalidateQueries({ queryKey: issueKeys.linksAll(wsId) });
+    },
+  });
+}
+
 export function useRemoveIssueRelatedLink(wsId: string, issueId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (targetIssueId: string) => api.removeIssueRelatedLink(issueId, targetIssueId),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: issueKeys.linksAll(wsId) });
+      void qc.invalidateQueries({ queryKey: issueKeys.linkTypes(wsId) });
     },
   });
 }

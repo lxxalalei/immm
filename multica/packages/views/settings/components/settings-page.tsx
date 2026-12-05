@@ -8,6 +8,7 @@ import {
   FolderGit2,
   Keyboard,
   KeyRound,
+  Link2,
   ListPlus,
   Lock,
   MessagesSquare,
@@ -49,6 +50,7 @@ import { HximConnectorsTab } from "./hxim-connectors-tab";
 import { NotificationsTab } from "./notifications-tab";
 import { LabelsTab } from "./labels-tab";
 import { WorkflowsTab } from "../../workflows/workflows-tab";
+import { IssueLinkTypesTab } from "./issue-link-types-tab";
 import { PropertiesTab } from "./properties-tab";
 import { QuickActionsTab } from "./quick-actions-tab";
 import { KeyboardShortcutsTab } from "./keyboard-shortcuts-tab";
@@ -221,10 +223,13 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
           key: "issues",
           label: t(($) => $.page.groups.issues),
           entries: [
+            entry("labels", t(($) => $.page.tabs.labels), Tags, <LabelsTab />, {
+              wide: true,
+            }),
             entry("workflows", t(($) => $.page.tabs.workflows), Workflow, <WorkflowsTab />, {
               wide: true,
             }),
-            entry("labels", t(($) => $.page.tabs.labels), Tags, <LabelsTab />, {
+            entry("link-types", "任务关联类型", Link2, <IssueLinkTypesTab />, {
               wide: true,
             }),
             entry(

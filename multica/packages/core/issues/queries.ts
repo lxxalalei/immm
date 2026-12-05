@@ -171,6 +171,8 @@ export const issueKeys = {
     [...issueKeys.all(wsId), "environments"] as const,
   environments: (wsId: string, issueId: string) =>
     [...issueKeys.environmentsAll(wsId), issueId] as const,
+  linkTypes: (wsId: string) =>
+    [...issueKeys.all(wsId), "link-types"] as const,
   /** Prefix-match keys for invalidating the per-issue caches below across
    *  all issues. These keys carry no wsId, so `issueKeys.all(wsId)` does NOT
    *  cover them — WS reconnect recovery must invalidate these `*All`
@@ -778,6 +780,14 @@ export function issueLinksOptions(wsId: string, issueId: string) {
     queryFn: () => api.listIssueLinks(issueId),
     enabled: !!wsId && !!issueId,
     refetchOnMount: "always",
+  });
+}
+
+export function issueLinkTypeListOptions(wsId: string) {
+  return queryOptions({
+    queryKey: issueKeys.linkTypes(wsId),
+    queryFn: async () => (await api.listIssueLinkTypes()).link_types,
+    enabled: !!wsId,
   });
 }
 

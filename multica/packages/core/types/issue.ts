@@ -36,6 +36,8 @@ export type LegacyIssuePriority = "urgent" | "high" | "medium" | "low";
 
 export type IssuePriority = NumericIssuePriority | "none" | LegacyIssuePriority;
 
+export type IssueTaskType = "task" | "requirement" | "bug" | "subtask" | "ops";
+
 export type IssueAssigneeType = "member" | "agent" | "squad";
 
 export interface IssueReaction {

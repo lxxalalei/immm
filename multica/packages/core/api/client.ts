@@ -1273,8 +1273,40 @@ export interface IssueGitRefDTO {
   createdAt: string;
 }
 
+export interface IssueLinkTypeDTO {
+  id: string;
+  workspace_id: string;
+  key: string;
+  name: string;
+  outward_label: string;
+  inward_label: string;
+  is_system: boolean;
+  position: number;
+  usage_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IssueTypedLinkDTO {
+  id: string;
+  link_type_id: string;
+  link_type_key: string;
+  link_type_name: string;
+  direction: "outward" | "inward";
+  relation_label: string;
+  issue_id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  priority: string;
+  project_id: string | null;
+  assignee_type: string | null;
+  assignee_id: string | null;
+}
+
 export interface IssueLinksResponse {
   related: IssueRelatedLinkDTO[];
+  typed_links?: IssueTypedLinkDTO[];
   git_refs: IssueGitRefDTO[];
 }
 
@@ -7451,6 +7483,44 @@ export class ApiClient {
     );
   }
 
+  async listIssueLinkTypes(): Promise<{ link_types: IssueLinkTypeDTO[] }> {
+    return this.fetch<{ link_types: IssueLinkTypeDTO[] }>(
+      `/api/issue-link-types`,
+      { readOnly: true },
+    );
+  }
+
+  async createIssueLinkType(data: {
+    name: string;
+    outward_label: string;
+    inward_label: string;
+  }): Promise<IssueLinkTypeDTO> {
+    return this.fetch<IssueLinkTypeDTO>(`/api/issue-link-types`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateIssueLinkType(
+    id: string,
+    data: { name?: string; outward_label?: string; inward_label?: string },
+  ): Promise<IssueLinkTypeDTO> {
+    return this.fetch<IssueLinkTypeDTO>(
+      `/api/issue-link-types/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      },
+    );
+  }
+
+  async deleteIssueLinkType(id: string): Promise<{ ok: boolean }> {
+    return this.fetch<{ ok: boolean }>(
+      `/api/issue-link-types/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+  }
+
   async listIssueLinks(issueId: string): Promise<IssueLinksResponse> {
     return this.fetch<IssueLinksResponse>(
       `/api/issues/${encodeURIComponent(issueId)}/links`,
@@ -7461,12 +7531,17 @@ export class ApiClient {
   async addIssueRelatedLink(
     issueId: string,
     targetIssueId: string,
+    opts?: { link_type_id?: string; direction?: "outward" | "inward" },
   ): Promise<IssueLinksResponse> {
     return this.fetch<IssueLinksResponse>(
       `/api/issues/${encodeURIComponent(issueId)}/links`,
       {
         method: "POST",
-        body: JSON.stringify({ target_issue_id: targetIssueId }),
+        body: JSON.stringify({
+          target_issue_id: targetIssueId,
+          ...(opts?.link_type_id ? { link_type_id: opts.link_type_id } : {}),
+          ...(opts?.direction ? { direction: opts.direction } : {}),
+        }),
       },
     );
   }

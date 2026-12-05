@@ -3235,6 +3235,7 @@ type CreateIssueRequest struct {
 	Description   *string  `json:"description"`
 	Status        string   `json:"status"`
 	Priority      string   `json:"priority"`
+	TaskType      *string  `json:"task_type,omitempty"`
 	AssigneeType  *string  `json:"assignee_type"`
 	AssigneeID    *string  `json:"assignee_id"`
 	ParentIssueID *string  `json:"parent_issue_id"`
@@ -3433,6 +3434,12 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validateIssueEnum(w, "priority", priority, validIssuePriorities) {
 		return
+	}
+	if req.TaskType != nil {
+		if _, ok := normalizeIssueTaskType(*req.TaskType); !ok {
+			writeError(w, http.StatusBadRequest, "invalid task_type")
+			return
+		}
 	}
 	if req.Stage != nil && *req.Stage < 1 {
 		writeError(w, http.StatusBadRequest, "stage must be >= 1")
@@ -3785,6 +3792,13 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	issue := res.Issue
+	if h.syncTaskTypeMetadata(r.Context(), &issue, req.TaskType, req.TaskType != nil) {
+		h.publish(protocol.EventIssueMetadataChanged, workspaceID, creatorType, actualCreatorID, map[string]any{
+			"issue_id":       uuidToString(issue.ID),
+			"metadata":       parseIssueMetadata(issue.Metadata),
+			"issue_revision": issue.Revision,
+		})
+	}
 	slog.Info("issue created", append(logger.RequestAttrs(r), "issue_id", uuidToString(issue.ID), "title", issue.Title, "status", issue.Status, "workspace_id", workspaceID)...)
 
 	resp := issueToResponse(issue, prefix)
@@ -3826,6 +3840,7 @@ type UpdateIssueRequest struct {
 	DescriptionBaseRevision *int64   `json:"description_base_revision,omitempty"`
 	Status                  *string  `json:"status"`
 	Priority                *string  `json:"priority"`
+	TaskType                *string  `json:"task_type,omitempty"`
 	AssigneeType            *string  `json:"assignee_type"`
 	AssigneeID              *string  `json:"assignee_id"`
 	Position                *float64 `json:"position"`
@@ -4128,6 +4143,12 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	if req.Title != nil && *req.Title == "" {
 		writeError(w, http.StatusBadRequest, "title is required")
 		return
+	}
+	if req.TaskType != nil {
+		if _, ok := normalizeIssueTaskType(*req.TaskType); !ok {
+			writeError(w, http.StatusBadRequest, "invalid task_type")
+			return
+		}
 	}
 
 	// Track which fields were explicitly present in JSON (even if null)
@@ -4476,6 +4497,8 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	actorType, actorID := h.resolveActor(r, userID, workspaceID)
 	h.advanceRunStep(r.Context(), callerRun, prevIssue, issue)
 	h.syncBlockedFromStatusMetadata(r.Context(), &issue, prevIssue.Status)
+	_, hasTaskType := rawFields["task_type"]
+	h.syncTaskTypeMetadata(r.Context(), &issue, req.TaskType, hasTaskType)
 	if liveClient != nil && issue.Description != prevIssue.Description {
 		h.syncIssueDescriptionCollab(r, liveClient, prevIssue, issue, actorType, actorID)
 	}
@@ -5028,6 +5051,12 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "title is required")
 		return
 	}
+	if req.Updates.TaskType != nil {
+		if _, ok := normalizeIssueTaskType(*req.Updates.TaskType); !ok {
+			writeError(w, http.StatusBadRequest, "invalid task_type")
+			return
+		}
+	}
 
 	// Detect which fields in "updates" were explicitly set (including null).
 	var rawTop map[string]json.RawMessage
@@ -5055,7 +5084,7 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		req.Updates.Priority != nil ||
 		req.Updates.Position != nil
 	if !hasFieldUpdate {
-		for _, k := range []string{"assignee_type", "assignee_id", "start_date", "due_date", "parent_issue_id", "project_id", "stage", "blocked_by", "remove_blocked_by"} {
+		for _, k := range []string{"assignee_type", "assignee_id", "start_date", "due_date", "parent_issue_id", "project_id", "stage", "blocked_by", "remove_blocked_by", "task_type"} {
 			if _, ok := rawUpdates[k]; ok {
 				hasFieldUpdate = true
 				break
@@ -5430,6 +5459,8 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		if hasFieldUpdate {
 			h.advanceRunStep(r.Context(), callerRun, prevIssue, issue)
 			h.syncBlockedFromStatusMetadata(r.Context(), &issue, prevIssue.Status)
+			_, hasBatchTaskType := rawUpdates["task_type"]
+			h.syncTaskTypeMetadata(r.Context(), &issue, req.Updates.TaskType, hasBatchTaskType)
 			resp := issueToResponse(issue, prefix)
 
 			fillBatch(&resp)

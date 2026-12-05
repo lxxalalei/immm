@@ -201,7 +201,7 @@ describe("BoardCardContent assignee picker", () => {
     viewState.viewMode = "board";
   });
 
-  it("keeps empty priority icon and assignee avatar absent while showing HiFox placeholder controls", () => {
+  it("keeps empty priority icon and assignee avatar absent while showing task type and omitting footer/drawer icon", () => {
     viewState.cardProperties.priority = true;
     const issue = {
       ...makeIssue("member"),
@@ -218,11 +218,40 @@ describe("BoardCardContent assignee picker", () => {
       </NavigationProvider>,
     );
 
+    expect(container.querySelector('[data-mc="status-icon"]')).toBeNull();
     expect(container.querySelector('[data-mc="priority-icon"]')).toBeNull();
+    expect(container.querySelector('[data-mc="task-type-icon"]')).not.toBeNull();
     expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
     expect(container.querySelector(".icon-user-round")).not.toBeNull();
-    expect(screen.getByText("···")).toBeInTheDocument();
+    expect(container.querySelector(".icon-panel-right")).toBeNull();
+    expect(screen.queryByText("···")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Created|创建于/)).not.toBeInTheDocument();
     expect(screen.queryByText("Translated")).not.toBeInTheDocument();
+    viewState.cardProperties.priority = false;
+  });
+
+  it("renders priority badge before task type and title when priority is set", () => {
+    viewState.cardProperties.priority = true;
+    const issue = {
+      ...makeIssue("member"),
+      priority: "urgent" as const,
+      metadata: { task_type: "bug" },
+    };
+    const { container } = render(
+      <NavigationProvider value={navigation}>
+        <IssueSurfaceActionsProvider actions={actions}>
+          <BoardCardContent issue={issue} editable />
+        </IssueSurfaceActionsProvider>
+      </NavigationProvider>,
+    );
+
+    const priorityEl = container.querySelector('[data-mc="priority-icon"]');
+    const taskTypeEl = container.querySelector('[data-mc="task-type-icon"][data-task-type="bug"]');
+    const titleEl = screen.getByText("Fix Board assignee interaction");
+    expect(priorityEl).not.toBeNull();
+    expect(taskTypeEl).not.toBeNull();
+    expect(priorityEl!.compareDocumentPosition(taskTypeEl!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(taskTypeEl!.compareDocumentPosition(titleEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     viewState.cardProperties.priority = false;
   });
 });

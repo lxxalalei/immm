@@ -92,6 +92,7 @@ import type { Attachment, InboxItem, Issue, IssueProperty, IssueStatus, IssueSta
 import { contentReferencesAttachment } from "@multica/core/types";
 import { commentLandingTarget, isDeletedComment } from "@multica/core/issues/comment-deletion";
 import { formatDateOnly, isPastDateOnly } from "@multica/core/issues/date";
+import { resolveIssueTaskType } from "@multica/core/issues/config";
 import { useUpdateIssue } from "@multica/core/issues/mutations";
 import { toast } from "sonner";
 import { errorCode } from "@multica/core/api";
@@ -99,6 +100,7 @@ import { StatusIcon } from "./status-icon";
 import { PriorityIcon } from "./priority-icon";
 import { StatusPicker } from "./pickers/status-picker";
 import { PriorityPicker } from "./pickers/priority-picker";
+import { TaskTypePicker } from "./pickers/task-type-picker";
 import { StagePicker, maxSiblingStage } from "./pickers/stage-picker";
 import { StartDatePicker } from "./pickers/start-date-picker";
 import { DueDatePicker } from "./pickers/due-date-picker";
@@ -3450,6 +3452,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
 
   const builtInPropLabels = [
     t(($) => $.detail.prop_status),
+    "类型",
     t(($) => $.detail.prop_assignee),
     t(($) => $.detail.prop_project),
     t(($) => $.workflows.project.label),
@@ -3461,6 +3464,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     t(($) => $.detail.prop_due_date),
     t(($) => $.detail.prop_labels),
   ];
+  const issueTaskType = resolveIssueTaskType(issue);
   const locked = (value: ReactNode) => (
     <>
       <div inert className="flex min-w-0 flex-1 items-center">{value}</div>
@@ -3474,6 +3478,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         <IssueSidebarPropertyGrid sizerLabels={builtInPropLabels}>
           <PropRow interactive={false} label={t(($) => $.detail.prop_status)}>
             {locked(<StatusPicker status={issue.status} onUpdate={handleUpdateField} align="start" projectId={issue.project_id} issue={issue} />)}
+          </PropRow>
+          <PropRow interactive={false} label="类型">
+            {locked(<TaskTypePicker taskType={issueTaskType} onUpdate={handleUpdateField} align="start" />)}
           </PropRow>
           <PropRow interactive={false} label={t(($) => $.detail.prop_assignee)}>
             {locked(<AssigneePicker assigneeType={issue.assignee_type} assigneeId={issue.assignee_id} onUpdate={handleUpdateField} align="start" />)}
@@ -3512,6 +3519,13 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
               issue={issue}
               onMarkDuplicate={actions.openMarkDuplicate}
               isDuplicate={isDuplicateIssue(issue)}
+            />
+          </PropRow>
+          <PropRow label="类型">
+            <TaskTypePicker
+              taskType={issueTaskType}
+              onUpdate={handleUpdateField}
+              align="start"
             />
           </PropRow>
           <PropRow label={t(($) => $.detail.prop_assignee)}>

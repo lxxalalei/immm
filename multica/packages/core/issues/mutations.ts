@@ -221,6 +221,7 @@ export function useUpdateIssue() {
         remove_blocked_by: _removeBlockedBy,
         title_base: _titleBase,
         expected_revision: _expectedRevision,
+        task_type: optimisticTaskType,
         ...patch
       } = data;
       // Fire-and-forget cancelQueries — keeps onMutate synchronous so the
@@ -236,12 +237,19 @@ export function useUpdateIssue() {
           ? { interrupted: cancelInboxLists(qc, wsId) }
           : undefined;
       const prevDetail = qc.getQueryData<Issue>(issueKeys.detail(wsId, id));
+      const optimisticPatch: Partial<Issue> = { ...(patch as Partial<Issue>) };
+      if (optimisticTaskType !== undefined) {
+        const nextMeta = { ...(prevDetail?.metadata ?? {}) };
+        if (optimisticTaskType) nextMeta.task_type = optimisticTaskType;
+        else delete nextMeta.task_type;
+        optimisticPatch.metadata = nextMeta;
+      }
       // The coordinator owns the cross-cache rules: surgical patch/rebucket
       // where the card is loaded and still belongs, surgical REMOVE where the
       // change moves it off a filtered surface, stale-key bookkeeping where
       // the server result may have drifted (invalidated on settle, not here —
       // a mid-flight refetch would stomp the optimistic state).
-      const change = applyIssueChange(qc, wsId, id, patch as Partial<Issue>, {
+      const change = applyIssueChange(qc, wsId, id, optimisticPatch, {
         changed: issueChangedDims(patch, prevDetail),
         baseIssue: prevDetail,
       });

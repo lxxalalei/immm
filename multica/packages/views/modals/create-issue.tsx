@@ -30,10 +30,12 @@ import type {
   Issue,
   IssueStatus,
   IssuePriority,
+  IssueTaskType,
   IssueAssigneeType,
   IssuePropertyValue,
   SourceContextPreview,
 } from "@multica/core/types";
+import { normalizeIssueTaskType } from "@multica/core/issues/config";
 import { contentReferencesAttachment } from "@multica/core/types";
 import {
   DialogContent,
@@ -58,6 +60,7 @@ import { useIssueCreateUploads } from "./use-issue-create-uploads";
 import { useShortcut } from "@multica/core/shortcuts";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
 import { StatusIcon, StatusPicker, PriorityIcon, PriorityPicker, StagePicker, AssigneePicker, StartDatePicker, DueDatePicker, LabelPicker } from "../issues/components";
+import { TaskTypePicker } from "../issues/components/pickers/task-type-picker";
 import { useRecordAssigneePick } from "../issues/components/pickers/assignee-picker";
 import { maxSiblingStage } from "../issues/components/pickers/stage-picker";
 import { ProjectPicker } from "../projects/components/project-picker";
@@ -311,6 +314,12 @@ export function ManualCreatePanel({
     onDrop: (files) => files.forEach((f) => descEditorRef.current?.uploadFile(f)),
   });
   const [status, setStatus] = useState<IssueStatus>((data?.status as IssueStatus) || draft.manual.status);
+  const [taskType, setTaskType] = useState<IssueTaskType>(() => {
+    const normalized =
+      typeof data?.task_type === "string" ? normalizeIssueTaskType(data.task_type) : null;
+    if (normalized) return normalized;
+    return data?.parent_issue_id ? "subtask" : "task";
+  });
   const [priority, setPriority] = useState<IssuePriority>(
     (data?.priority as IssuePriority | undefined) ?? draft.shared.priority,
   );
@@ -517,10 +526,14 @@ export function ManualCreatePanel({
   const createCommentSubIssueMutation = useCreateCommentSubIssue();
   const updateIssueMutation = useUpdateIssue();
   const attachLabelMutation = useAttachLabelToIssue();
+  const defaultTaskType: IssueTaskType = parentIssueId ? "subtask" : "task";
+  const includeTaskTypeInCreate = taskType !== defaultTaskType || typeof data?.task_type === "string";
+
   const resetForNextIssue = () => {
     setTitle("");
     setStatus(status);
     setPriority("none");
+    setTaskType(defaultTaskType);
     setStartDate(null);
     setDueDate(null);
     setLabelIds([]);
@@ -621,6 +634,7 @@ export function ManualCreatePanel({
               title: title.trim(),
               description,
               status,
+              ...(includeTaskTypeInCreate ? { task_type: taskType } : {}),
               priority,
               assignee_type: assigneeType,
               assignee_id: assigneeId,
@@ -639,6 +653,7 @@ export function ManualCreatePanel({
           title: title.trim(),
           description,
           status,
+          ...(includeTaskTypeInCreate ? { task_type: taskType } : {}),
           priority,
           assignee_type: assigneeType,
           assignee_id: assigneeId,
@@ -1248,6 +1263,18 @@ export function ManualCreatePanel({
                   onOpenChange={(open) => setFieldPickerOpen(open ? "status" : null)}
                 />
               )}
+
+              {/* Task Type */}
+              <TaskTypePicker
+                taskType={taskType}
+                onUpdate={(u) => {
+                  const normalized = normalizeIssueTaskType(u.task_type);
+                  if (normalized) setTaskType(normalized);
+                }}
+                triggerRender={<PillButton />}
+                tooltip="任务类型"
+                align="start"
+              />
 
               {/* Priority */}
               {showField.priority && (

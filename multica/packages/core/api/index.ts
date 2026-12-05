@@ -33,6 +33,8 @@ export type {
   MonitorOverviewResponse,
   IssueRdStateResponse,
   IssueRelatedLinkDTO,
+  IssueLinkTypeDTO,
+  IssueTypedLinkDTO,
   IssueGitRefDTO,
   IssueLinksResponse,
   CardTemplateHeader,

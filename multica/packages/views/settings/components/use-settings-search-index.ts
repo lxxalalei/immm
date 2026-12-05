@@ -340,6 +340,11 @@ export function useSettingsSearchIndex(
         description: t(($) => $.labels.description),
       },
       {
+        tab: "link-types",
+        title: "任务关联类型",
+        description: "管理任务之间可用的关联关系类型（阻塞、克隆、重复、相关及自定义类型）",
+      },
+      {
         tab: "properties",
         title: t(($) => $.page.tabs.properties),
         description: t(($) => $.properties.description),
