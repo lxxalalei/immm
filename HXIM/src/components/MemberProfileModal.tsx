@@ -23,7 +23,7 @@ interface MemberProfileModalProps {
 
 export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   user,
-  jiraBaseUrl = 'http://localhost:8080',
+  jiraBaseUrl,
   onClose,
   onStartDirectChat,
 }) => {

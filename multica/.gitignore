@@ -69,6 +69,8 @@ _features/
 
 # runtime
 *.pid
+deploy/lan/.lan-run/
+deploy/lan/lan.env
 
 # platform specific
 *.dmg

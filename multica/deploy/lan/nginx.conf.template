@@ -1,0 +1,120 @@
+# Standalone Nginx config for internal LAN trial deployment
+# Rendered dynamically by deploy/lan/start-lan.sh
+
+pid __RUN_DIR__/nginx.pid;
+error_log __RUN_DIR__/nginx-error.log warn;
+
+events {
+  worker_connections 1024;
+}
+
+http {
+  default_type application/octet-stream;
+  types {
+    text/html                             html htm;
+    text/css                              css;
+    text/plain                            txt;
+    application/javascript                js mjs;
+    application/json                      json;
+    image/svg+xml                         svg svgz;
+    image/png                             png;
+    image/jpeg                            jpg jpeg;
+    image/webp                            webp;
+    image/x-icon                          ico;
+    font/woff                             woff;
+    font/woff2                            woff2;
+  }
+
+  access_log __RUN_DIR__/nginx-access.log;
+  sendfile on;
+  keepalive_timeout 65;
+
+  map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+  }
+
+  server {
+    listen __LAN_PORT__;
+    server_name _;
+    client_max_body_size 100m;
+
+    # HXIM static Web app
+    location = /im {
+      return 301 /im/;
+    }
+
+    location ^~ /im/ {
+      alias __HXIM_DIST_DIR__/;
+      index index.html;
+      try_files $uri $uri/ /im/index.html;
+    }
+
+    # Go backend API + SSE realtime streams (HXIM /api/im/stream requires buffering off)
+    location ^~ /api/ {
+      proxy_pass http://127.0.0.1:__API_PORT__;
+      proxy_http_version 1.1;
+      proxy_set_header Host $http_host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_buffering off;
+      proxy_cache off;
+      chunked_transfer_encoding on;
+      proxy_read_timeout 3600s;
+      proxy_send_timeout 3600s;
+    }
+
+    location ^~ /v1/ {
+      proxy_pass http://127.0.0.1:__API_PORT__;
+      proxy_http_version 1.1;
+      proxy_set_header Host $http_host;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /health {
+      proxy_pass http://127.0.0.1:__API_PORT__;
+      proxy_set_header Host $http_host;
+    }
+
+    location ^~ /uploads/ {
+      proxy_pass http://127.0.0.1:__API_PORT__;
+      proxy_set_header Host $http_host;
+      proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # WebSocket realtime channel for Multica Web
+    location = /ws {
+      proxy_pass http://127.0.0.1:__API_PORT__;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+      proxy_set_header Host $http_host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_read_timeout 3600s;
+    }
+
+    location = /collab {
+      proxy_pass http://127.0.0.1:__API_PORT__;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+      proxy_set_header Host $http_host;
+      proxy_read_timeout 3600s;
+    }
+
+    # Multica Next.js admin & collaboration workbench
+    location / {
+      proxy_pass http://127.0.0.1:__WEB_PORT__;
+      proxy_http_version 1.1;
+      proxy_set_header Host $http_host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+    }
+  }
+}

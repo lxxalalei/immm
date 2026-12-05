@@ -264,7 +264,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               type="text"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="http://localhost:8080"
+              placeholder={DEFAULT_JIRA_BASE_URL}
               className="mt-2 w-full h-8 rounded-[6px] border border-[#dee0e3] px-2.5 text-xs text-[#1f2329] focus:border-[#3370ff] focus:outline-none"
             />
           )}

@@ -212,9 +212,27 @@ export interface JiraActionResult {
   card?: FeishuCard;
 }
 
+function readViteEnv(key: string): string {
+  try {
+    const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
+    return (meta?.env?.[key] ?? '').trim().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function isHostedOverHttp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const { protocol, port } = window.location;
+  // In local Vite dev (`:5173`) or Electron (`file:`), keep separate `:8080`/`:3100` defaults.
+  return (protocol === 'http:' || protocol === 'https:') && port !== '5173';
+}
+
 const STORAGE_BASE_URL_KEY = 'hxim.jiraBaseUrl';
 const STORAGE_AUTH_TOKEN_KEY = 'hxim.authToken';
-export const DEFAULT_JIRA_BASE_URL = 'http://localhost:8080';
+export const DEFAULT_JIRA_BASE_URL =
+  readViteEnv('VITE_API_BASE_URL') ||
+  (isHostedOverHttp() ? window.location.origin : 'http://localhost:8080');
 
 export function normalizeJiraBaseUrl(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, '');
@@ -227,6 +245,10 @@ export function normalizeJiraBaseUrl(url: string): string {
 export function getJiraBaseUrl(): string {
   try {
     const saved = window.localStorage.getItem(STORAGE_BASE_URL_KEY);
+    // When served from an intranet reverse proxy, avoid sticking on a stale localhost override.
+    if (saved && isHostedOverHttp() && /^https?:\/\/(?:localhost|127\.0\.0\.1):8080$/i.test(saved)) {
+      return DEFAULT_JIRA_BASE_URL;
+    }
     const normalized = normalizeJiraBaseUrl(saved || DEFAULT_JIRA_BASE_URL);
     if (saved && saved !== normalized) {
       window.localStorage.setItem(STORAGE_BASE_URL_KEY, normalized);
@@ -343,7 +365,9 @@ export function mapServerMessage(m: ImMessageDTO): Message {
   };
 }
 
-export const DEFAULT_MULTICA_WORKBENCH_URL = 'http://localhost:3100/hxim-lab';
+export const DEFAULT_MULTICA_WORKBENCH_URL =
+  readViteEnv('VITE_WORKBENCH_URL') ||
+  (isHostedOverHttp() ? `${window.location.origin}/hxim-lab` : 'http://localhost:3100/hxim-lab');
 
 export function redirectJiraUrlToMultica(url: string): string {
   const trimmed = url.trim();
